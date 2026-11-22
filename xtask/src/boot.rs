@@ -121,9 +121,8 @@ pub enum Command {
         /// Include authored hardware fixtures in the mount.
         #[arg(long)]
         diagnostics: bool,
-        /// Carry amdgpu beside nouveau and the image's Mesa drivers, for a
-        /// Radeon RX 9070 (Navi 48) or RX 6800-6950 XT (Navi 21): amdgpu
-        /// binds it in the Linux environment.
+        /// Carry amdgpu beside nouveau so the Linux environment can bind
+        /// AMD GPUs with pinned firmware, including Navi 21, 22 and 48.
         #[arg(long, conflicts_with = "radv")]
         amdgpu: bool,
         /// Carry amdgpu and require RADV among the image's Mesa drivers:
@@ -507,7 +506,6 @@ pub fn run(command: Command) -> Result<ExitCode> {
             crate::gpu::fetch::fetch(false)?;
             crate::gpu::build_nvk(crate::gpu::default_jobs())?;
             let gpu = if radv {
-                crate::gpu::require_vulkan_driver("amd")?;
                 Gpu::Radv
             } else if amdgpu {
                 Gpu::Amdgpu
@@ -521,9 +519,9 @@ pub fn run(command: Command) -> Result<ExitCode> {
     }
 }
 
-pub fn build(release: bool) -> Result<PathBuf> {
+pub fn build(release: bool, radv: bool) -> Result<PathBuf> {
     crate::gpu::build_nvk(crate::gpu::default_jobs())?;
-    build_with_diagnostics(release, false, Gpu::Nvk)
+    build_with_diagnostics(release, false, if radv { Gpu::Radv } else { Gpu::Nvk })
 }
 
 /// The GPU drivers a `stela.efi` carries beyond its Linux environment.
@@ -601,6 +599,7 @@ fn build_with_diagnostics(release: bool, diagnostics: bool, gpu: Gpu) -> Result<
             command.args(["--features", "nvk,amdgpu"]);
         }
         Gpu::Radv => {
+            crate::gpu::require_vulkan_driver("amd")?;
             command.args(["--features", "radv"]);
         }
     }

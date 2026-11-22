@@ -6,20 +6,23 @@
 use crate::tools::{cargo, exec, root};
 use anyhow::Result;
 
-pub fn run() -> Result<()> {
+pub fn run(radv: bool) -> Result<()> {
     crate::boot::vram_cap(
         std::env::var_os(crate::boot::VRAM_CAP_VARIABLE).is_some(),
         true,
     )?;
     crate::preflight::run()?;
     crate::gpu::fetch::fetch(false)?;
-    let built = crate::boot::build(true)?;
+    let built = crate::boot::build(true, radv)?;
     let efi = built.with_file_name("stela-dist.efi");
     crate::boot::deploy_image(&built, &efi)?;
     let mut command = cargo();
     command
         .args(["build", "--release", "--locked", "-p", "stela-cli"])
         .env("STELA_EFI", &efi);
+    if radv {
+        command.args(["--features", "amdgpu-port"]);
+    }
     crate::clang::toolset()?.apply(&mut command);
     exec(&mut command)?;
     let release = root().join("target/release");

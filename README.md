@@ -94,6 +94,15 @@ cargo xtask dist
 This writes `target/release/stela`. The first build fetches and compiles
 Linux, Mesa and LLVM sources and takes a long time.
 
+For an experimental Navi 22 build (including Radeon RX 6700 XT and
+6750 XT), run `cargo xtask dist --radv` on a Linux build host with glslang,
+Clang development files, SPIRV-Tools and the SPIRV-LLVM-Translator for
+the installed LLVM. Use the
+resulting `target/release/stela` to prepare the USB stick. This builds
+amdgpu and Mesa RADV into the EFI image and enables the matching firmware
+bundle in the installer. Display output and Metal acceleration on Navi 22
+still need verification on hardware.
+
 ## Legal
 
 Stela contains no Apple software. You are responsible for following Apple's

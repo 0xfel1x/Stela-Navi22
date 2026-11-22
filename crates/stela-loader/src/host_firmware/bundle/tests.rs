@@ -21,11 +21,10 @@ fn the_complete_bundle_holds_every_recipe_once_by_content() {
     assert_eq!(count, objects.len());
     // The RTL8168H and RTL8168M share a file, as the RTL9151A and RTL9151AS
     // do, and, with the AMD port, amdgpu's `mec` and `mec2` of Raphael and
-    // of Navi 21.
+    // of Navi 21 and Navi 22. Both discrete GPUs share DMCUB and VCN.
     if Ports::BUILT == Ports::ALL {
-        assert_eq!(count + 4, recipes().count());
-        // The recipes' recorded lengths: 121 files, 184.9 MiB.
-        assert_eq!((count, bytes), (121, 193_887_456), "{count} {bytes}");
+        assert_eq!(count + 7, recipes().count());
+        assert_eq!((count, bytes), (130, 195_839_982), "{count} {bytes}");
     }
     if Ports::BUILT == Ports::NONE {
         assert_eq!(count + 2, recipes().count());
@@ -245,6 +244,51 @@ fn a_boot_selects_exactly_the_files_its_pci_functions_need() {
     let old = select(&[pci(0x10de, 0x1b80, 0x03), pci(0x10de, 0x1b80, 0x03)]);
     assert_eq!(old.unknown, ["pci 10de:1b80"]);
     assert_eq!(members(&old), USB);
+}
+
+#[test]
+fn navi22_selects_its_firmware_only_for_an_amd_display_controller() {
+    let ids = [
+        0x73c0, 0x73c1, 0x73c3, 0x73da, 0x73db, 0x73dc, 0x73dd, 0x73de, 0x73df,
+    ];
+    let blocks = [
+        "ce", "dmcub", "me", "mec", "mec2", "pfp", "rlc", "sdma", "smc", "sos", "ta", "vcn",
+    ];
+    let expected: Vec<_> = blocks
+        .iter()
+        .map(|block| format!("amdgpu/navy_flounder_{block}.bin"))
+        .collect();
+    for id in ids {
+        let mut inventory = Inventory::default();
+        recipes::require_amdgpu(&mut inventory, id).unwrap();
+        let plan = Plan::select(&inventory).unwrap();
+        let mut names: Vec<_> = plan
+            .selections()
+            .iter()
+            .map(|s| s.recipe.image.member)
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, expected);
+        let gpu = pci(0x1002, id, 0x03);
+        let selection = select_for(&[gpu], Ports::ALL);
+        assert!(selection.unknown.is_empty());
+        // Each requested digest is available at boot, including both MEC names.
+        assert_eq!(selection.wanted.len(), USB.len() + blocks.len() - 1);
+        for entry in plan.selections() {
+            assert!(
+                selection
+                    .wanted
+                    .iter()
+                    .any(|(a, _)| a.sha256 == entry.recipe.image.sha256)
+            );
+        }
+        assert_eq!(members(&select_for(&[gpu], Ports::NONE)), USB);
+    }
+    assert_eq!(recipes::amd_gpu_family(0x73c2), None);
+    assert_eq!(
+        members(&select_for(&[pci(0x1002, 0x73df, 0x04)], Ports::ALL)),
+        USB
+    );
 }
 
 #[test]
