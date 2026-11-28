@@ -17,6 +17,9 @@
 #include <stela/allocation.h>
 #include <linux/string.h>
 #include <stela/linux.h>
+#include <stela/atomic_callback.h>
+#include <linux/irqflags.h>
+#include <linux/fpu.h>
 
 /* The platform allocation's size and alignment; the object starts one
  * alignment into it. */
@@ -75,6 +78,19 @@ static size_t alignment(size_t size)
 	return max_t(size_t, size & -size, ARCH_KMALLOC_MINALIGN);
 }
 
+/* Whether the only thing that keeps this context from blocking is an open
+ * kernel_fpu section, with interrupts on and no callback running. amdgpu's
+ * display core (DCN 3.0.2, Navi 22) allocates with GFP_KERNEL inside its
+ * DC_FP_START sections, which bare Linux tolerates since such a request
+ * rarely sleeps. The request is served from the nonblocking heap instead of
+ * refused: a refusal there fails "DC: failed to create clock sources" and
+ * the GPU's start. */
+static bool fpu_section_only(bool quiescent)
+{
+	return !quiescent && stela_linux_in_kernel_fpu() && !irqs_disabled() &&
+	       !stela_linux_atomic_callback_active() && !stela_linux_rcu_callback_active();
+}
+
 static bool request_supported(gfp_t flags)
 {
 	gfp_t allowed = GFP_USER | __GFP_HIGH | __GFP_ZERO | __GFP_NOWARN | __GFP_NOMEMALLOC |
@@ -82,7 +98,7 @@ static bool request_supported(gfp_t flags)
 	if (!IS_ENABLED(CONFIG_MEMCG))
 		allowed |= __GFP_ACCOUNT;
 	bool quiescent = stela_linux_quiescent();
-	bool may_block = gfpflags_allow_blocking(flags);
+	bool may_block = gfpflags_allow_blocking(flags) && !fpu_section_only(quiescent);
 	if ((flags & ~allowed) || (may_block && !quiescent)) {
 		stela_linux_unsupported("kmalloc allocation policy or context");
 		return false;
@@ -106,7 +122,7 @@ static void *allocate(size_t size, gfp_t flags, size_t minimum_align)
 	align = max(align, roundup_pow_of_two(sizeof(struct header)));
 	if (size > SIZE_MAX - align)
 		return NULL;
-	u8 *base = gfpflags_allow_blocking(flags) ?
+	u8 *base = gfpflags_allow_blocking(flags) && stela_linux_quiescent() ?
 		stela_linux_heap_alloc(align + size, align) :
 		stela_linux_heap_try_alloc(align + size, align);
 	if (!base)
@@ -315,6 +331,19 @@ static void policy_and_context(void)
 	preempt_disable();
 	check_refusal(GFP_KERNEL);
 	preempt_enable();
+	/* An open kernel_fpu section alone admits a blocking request, served
+	 * from the nonblocking heap; disabled interrupts inside it still refuse. */
+	unsigned int fpu_before = refusals;
+	stela_test_heap_try_enable(true);
+	kernel_fpu_begin();
+	void *in_fpu = __kmalloc_noprof(96, GFP_KERNEL);
+	assert(in_fpu && refusals == fpu_before);
+	kfree(in_fpu);
+	unsigned long fpu_irq = arch_local_irq_save();
+	check_refusal(GFP_KERNEL);
+	arch_local_irq_restore(fpu_irq);
+	kernel_fpu_end();
+	stela_test_heap_try_enable(false);
 	rcu_read_lock();
 	check_refusal(GFP_KERNEL);
 	rcu_read_unlock();
