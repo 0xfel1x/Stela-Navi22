@@ -215,7 +215,9 @@ pub(super) const RADV: Driver = Driver {
         "metro_exodus_GetSemaphoreCounterValue",
         "radv_metro_exodus_GetSemaphoreCounterValue",
     )],
-    options: &["-Damd-use-llvm=false"],
+    // With the shader cache disabled, Mesa's build-ID lookup is a stub that
+    // fails, and RADV's cache UUID then refuses the device; a fixed ID keys it.
+    options: &["-Damd-use-llvm=false", "-Dradv-build-id=5374656c61"],
     host_tools: true,
     // AMD's stack gives no Vulkan driver yet.
     released: false,
