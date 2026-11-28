@@ -3,6 +3,7 @@
 #include <linux/bug.h>
 #include <linux/fpu.h>
 #include <linux/preempt.h>
+#include <stela/linux.h>
 
 /* x86's MXCSR_DEFAULT: round to nearest, every exception masked, no flag. */
 #define STELA_MXCSR_DEFAULT 0x1f80u
@@ -32,4 +33,9 @@ void kernel_fpu_end(void)
 	asm volatile("ldmxcsr %0" : : "m"(entered_mxcsr));
 	in_section = false;
 	preempt_enable();
+}
+
+bool stela_linux_in_kernel_fpu(void)
+{
+	return in_section;
 }
